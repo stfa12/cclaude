@@ -79,54 +79,125 @@ if (-not (Test-Path $ScriptSource)) {
 }
 
 $NeedCopy = $true
+$SkipReason = ""
 if (Test-Path $ScriptDest) {
     $Existing = Get-FileHash $ScriptDest -Algorithm SHA256
     $Source = Get-FileHash $ScriptSource -Algorithm SHA256
     if ($Existing.Hash -eq $Source.Hash) {
         $NeedCopy = $false
+        $SkipReason = " (identical hash: $($Existing.Hash.Substring(0,8))...)"
     }
 }
 
 if ($NeedCopy) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     Copy-Item $ScriptSource $ScriptDest -Force
-    Write-Host " Installed" -ForegroundColor Green
+    if (Test-Path $ScriptDest) {
+        Write-Host " Installed" -ForegroundColor Green
+    } else {
+        Write-Host " FAILED" -ForegroundColor Red
+        Write-Host "  Could not copy to $ScriptDest. Check permissions and retry." -ForegroundColor Red
+        exit 1
+    }
 } else {
     Write-Host " Already up-to-date (skipped)" -ForegroundColor Yellow
+    Write-Host "  Source: $ScriptSource" -ForegroundColor DarkGray
+    Write-Host "  Dest:   $ScriptDest$SkipReason" -ForegroundColor DarkGray
 }
 
-# --- 6. Register PowerShell function ---
+# --- 6. Register PowerShell function (pwsh 7 + PowerShell 5.1) ---
 Write-Host "[6/6] Registering PowerShell function..." -NoNewline
-$ProfileDir = Split-Path $PROFILE -Parent
-if (-not (Test-Path $ProfileDir)) {
-    New-Item -ItemType Directory -Path $ProfileDir -Force | Out-Null
-}
 
 # Convert to Windows path with forward slashes for bash
 $BashScriptPath = ($ScriptDest -replace '\\', '/')
-$FuncLine = "function cclaude { & `"$BashPath`" `"$BashScriptPath`" @args }"
+$QuotedBashPath = "'" + ($BashPath -replace "'", "''") + "'"
+$QuotedScriptPath = "'" + ($BashScriptPath -replace "'", "''") + "'"
+# PowerShell 7 launches native executables differently from Windows PowerShell
+# 5.1. A login shell reliably initializes Git Bash's /usr/bin tools in both.
+$FuncLine = "function cclaude { & $QuotedBashPath --login $QuotedScriptPath @args }"
+$ProfileStartMarker = "# >>> cclaude installer >>>"
+$ProfileEndMarker = "# <<< cclaude installer <<<"
+$ProfileBlock = "$ProfileStartMarker`r`n$FuncLine`r`n$ProfileEndMarker"
 
-if (Test-Path $PROFILE) {
-    $Content = Get-Content $PROFILE -Raw -ErrorAction SilentlyContinue
-    if ($Content -match "function cclaude") {
-        # Remove old function (single-line or multi-line) and add new one
-        $Content = $Content -replace "(?s)function cclaude\s*\{.*?\}", ""
-        $Content = $Content.TrimEnd() + "`n$FuncLine`n"
-        Set-Content $PROFILE $Content -NoNewline
-        Write-Host " Updated" -ForegroundColor Green
-    } else {
-        Add-Content $PROFILE "`n$FuncLine"
-        Write-Host " Added" -ForegroundColor Green
+function Get-CclaudeProfilePaths {
+    $Paths = @($PROFILE.CurrentUserCurrentHost)
+
+    # PowerShell 5.1 and PowerShell 7 use separate profile directories. Ask
+    # each installed shell for its actual path so redirected Documents folders
+    # and other platform-specific path rules are respected.
+    foreach ($ShellName in @("powershell.exe", "pwsh.exe")) {
+        $Shell = Get-Command $ShellName -ErrorAction SilentlyContinue
+        if (-not $Shell) { continue }
+
+        try {
+            $DetectedPath = & $Shell.Source -NoLogo -NoProfile -NonInteractive -Command '$PROFILE.CurrentUserCurrentHost' 2>$null |
+                Select-Object -Last 1
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($DetectedPath)) {
+                $Paths += $DetectedPath.Trim()
+            }
+        } catch {}
     }
-} else {
-    Set-Content $PROFILE $FuncLine
-    Write-Host " Created" -ForegroundColor Green
+
+    return @($Paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+}
+
+function Set-CclaudeProfileBlock {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $ProfileDir = Split-Path $Path -Parent
+    if (-not (Test-Path $ProfileDir)) {
+        New-Item -ItemType Directory -Path $ProfileDir -Force | Out-Null
+    }
+
+    if (Test-Path $Path) {
+        $Content = [System.IO.File]::ReadAllText($Path)
+    } else {
+        $Content = ""
+    }
+
+    $MarkerPattern = "(?ms)^" + [regex]::Escape($ProfileStartMarker) +
+        ".*?^" + [regex]::Escape($ProfileEndMarker) + "[ `t]*(?:`r?`n)?"
+
+    if ([regex]::IsMatch($Content, $MarkerPattern)) {
+        $NewContent = [regex]::Replace($Content, $MarkerPattern, "$ProfileBlock`r`n")
+    } else {
+        # Migrate the one-line function written by older cclaude installers.
+        $LegacyPattern = "(?im)^[ `t]*function\s+(?:global:)?cclaude\s*\{[^`r`n{}]*[\\/]\.cclaude[\\/]cclaude\.sh[^`r`n{}]*\}[ `t]*(?:`r?`n)?"
+        $Content = [regex]::Replace($Content, $LegacyPattern, "")
+
+        if ([string]::IsNullOrWhiteSpace($Content)) {
+            $NewContent = "$ProfileBlock`r`n"
+        } else {
+            $NewContent = $Content.TrimEnd() + "`r`n`r`n$ProfileBlock`r`n"
+        }
+    }
+
+    if ($NewContent -cne $Content) {
+        # UTF-8 with BOM is read consistently by both Windows PowerShell 5.1
+        # and modern PowerShell, including profiles containing non-ASCII text.
+        $Utf8WithBom = New-Object System.Text.UTF8Encoding($true)
+        [System.IO.File]::WriteAllText($Path, $NewContent, $Utf8WithBom)
+    }
+}
+
+$ProfilePaths = Get-CclaudeProfilePaths
+foreach ($ProfilePath in $ProfilePaths) {
+    Set-CclaudeProfileBlock -Path $ProfilePath
+}
+
+Write-Host " OK" -ForegroundColor Green
+foreach ($ProfilePath in $ProfilePaths) {
+    Write-Host "  Registered: $ProfilePath" -ForegroundColor Cyan
 }
 
 # --- Initial sync ---
 Write-Host ""
 Write-Host "Running initial sync..." -ForegroundColor Cyan
-& $BashPath $ScriptDest --sync
+& $BashPath --login $ScriptDest --sync
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Initial sync failed (exit code $LASTEXITCODE)." -ForegroundColor Red
+    exit $LASTEXITCODE
+}
 
 Write-Host ""
 Write-Host "=== Setup complete ===" -ForegroundColor Cyan

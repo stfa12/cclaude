@@ -26,31 +26,67 @@ cclaude 从 cc-switch 的数据库中读出你所有供应商的配置，为每�
 
 **一句话总结：cc-switch 让你可以切模型，cclaude 让你可以在不同终端窗口同时跑不同模型。**
 
-## 前置条件
+## 从 GitHub 下载后的完整安装流程
 
-| 依赖 | 说明 | 检查方式 |
-|------|------|----------|
-| **Git Bash** | 脚本运行环境，安装 Git for Windows 时自带 | `bash --version` |
-| **Python** | 读取 SQLite 数据库（自动检测 `py` / `python` / `python3`） | `py --version` 或 `python --version` |
-| **Claude Code CLI** | 你要切换的那个工具 | `claude --version` |
-| **cc-switch** | 管理供应商配置，cclaude 从它的数据库读取供应商信息 | 确认 `~/.cc-switch/cc-switch.db` 存在 |
+以下步骤面向第一次使用 cclaude 的 Windows 用户。安装只需要执行一次。
 
-> cc-switch 中需要至少一个 `app_type='claude'` 的供应商配置，且 `settings_config` 里包含 `env` 字段，否则 cclaude 无法工作。
+### 1. 安装并配置依赖
 
-## 安装
+安装 cclaude 之前，电脑上需要准备好以下工具：
 
-### 第一步：下载文件
+| 依赖 | 安装和配置要求 | 验证命令 |
+|------|----------------|----------|
+| **Git for Windows** | 从 [git-scm.com](https://git-scm.com/download/win) 安装，Git Bash 会随它一起安装 | `git --version` |
+| **Python** | 从 [python.org](https://www.python.org/downloads/windows/) 安装；安装时建议勾选 **Add Python to PATH** | `python --version` 或 `py --version` |
+| **Claude Code CLI** | 按 [Claude Code 官方文档](https://docs.anthropic.com/en/docs/claude-code/setup) 安装 | `claude --version` |
+| **cc-switch** | 从 [cc-switch](https://github.com/nicepkg/cc-switch) 安装，并在其中添加至少一个 Claude 供应商 | 见下面的检查命令 |
 
-下载 `install.ps1` 和 `cclaude.sh`，放到同一个文件夹里。比如 `Downloads\cclaude\`。
-
-### 第二步：运行安装脚本
-
-打开 PowerShell，进入下载目录后运行：
+打开 PowerShell，依次执行：
 
 ```powershell
-先运行cd Downloads\cclaude
-再运行.\install.ps1
+git --version
+python --version
+claude --version
+Test-Path "$HOME\.cc-switch\cc-switch.db"
+Test-Path "$HOME\.claude\settings.json"
 ```
+
+前三条命令应显示版本号，最后两条命令应显示 `True`。如果 `python --version` 找不到命令，可以改用 `py --version`。
+
+如果 `cc-switch.db` 不存在，请先启动 cc-switch，添加一个 Claude 供应商并将它激活。如果 `settings.json` 不存在，请先启动一次 Claude Code，或者在 cc-switch 中激活一个 Claude 供应商。
+
+> cc-switch 中至少需要一个 `app_type='claude'` 的供应商，并且它的 `settings_config` 包含 `env` 字段。
+
+### 2. 从 GitHub 下载并解压
+
+1. 打开 cclaude 的 GitHub 项目页面。
+2. 点击绿色的 **Code** 按钮，再点击 **Download ZIP**。
+3. 下载完成后，右键 ZIP 文件，选择 **全部解压**。
+4. 打开解压后的 `cclaude-main` 文件夹，确认里面能看到 `install.ps1` 和 `cclaude.sh`。
+
+不要只在压缩包预览窗口中运行文件，必须先完整解压。
+
+### 3. 在项目目录打开 PowerShell
+
+在资源管理器中打开解压后的 `cclaude-main` 文件夹，点击顶部地址栏，输入 `powershell`，然后按回车。这样打开的 PowerShell 已经位于正确目录。
+
+先确认安装文件存在：
+
+```powershell
+Get-ChildItem .\install.ps1, .\cclaude.sh
+```
+
+两行文件信息都能显示后，再继续安装。
+
+### 4. 运行安装器
+
+执行下面这条命令：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+这条命令只为本次安装临时绕过脚本执行限制，不会修改系统的全局执行策略。安装器同时支持 Windows PowerShell 5.1 和 PowerShell 7，并会为本机已安装的版本分别注册 `cclaude` 命令。
 
 安装脚本会自动完成以下检查和操作：
 
@@ -61,31 +97,49 @@ cclaude 从 cc-switch 的数据库中读出你所有供应商的配置，为每�
 [4/6] Checking cc-switch...    → 检测 ~/.cc-switch/cc-switch.db 是否存在
 [5/6] Installing script...     → 复制 cclaude.sh 到 ~/.cclaude/cclaude.sh
                                 → 文件内容未变则跳过（Already up-to-date）
-[6/6] Registering function...  → 在 PowerShell profile 中注册 cclaude 命令
-                                → 已存在则更新路径，不重复添加
+[6/6] Registering function...  → 在 PowerShell 5.1 和 7 各自的 profile 中注册命令
+                                → 使用标记块安全更新，不重复添加
 ```
 
 完成后自动执行首次同步，从 cc-switch 数据库读取所有供应商并生成独立配置目录。
 
 > 以后在 cc-switch 中新增或修改了供应商，运行 `cclaude -s` 重新同步即可。
 
-### 第三步：激活
+### 5. 打开新终端并验证
 
-当前 PowerShell 窗口立即生效：
-
-```powershell
-. $PROFILE
-```
-
-或者打开一个新的 PowerShell 窗口，自动生效。
-
-### 验证安装
+看到 `=== Setup complete ===` 后，关闭当前 PowerShell 窗口，再打开一个新的 Windows PowerShell 5.1 或 PowerShell 7 窗口，然后运行：
 
 ```powershell
 cclaude -l
 ```
 
-看到供应商列表即安装成功。
+如果显示 cc-switch 中的供应商列表，说明安装成功。
+
+如果不想关闭当前窗口，也可以手动重新加载 profile 后验证：
+
+```powershell
+. $PROFILE
+cclaude -l
+```
+
+### 6. 启动 cclaude
+
+安装完成后不需要再进入项目目录，也不需要重复运行 `install.ps1`。在任意目录打开 PowerShell，直接运行：
+
+```powershell
+cclaude
+```
+
+命令会显示供应商列表。输入编号并按回车，即可使用该供应商启动 Claude Code。
+
+也可以跳过交互菜单，直接按供应商名称启动：
+
+```powershell
+cclaude deepseek
+cclaude zhipu
+```
+
+以后每次使用时，只需要打开 PowerShell 并运行 `cclaude` 或 `cclaude <供应商名称>`，不需要保留下载目录，也不需要再次运行安装器。
 
 ## 使用
 
@@ -168,7 +222,7 @@ Claude Code 官方支持 `CLAUDE_CONFIG_DIR` 环境变量，用于指定自定�
 在 PowerShell 中输入 cclaude deepseek
   │
   ├─ PowerShell profile 中的 function cclaude 被调用
-  │   └─ bash "C:\Users\<用户名>\.cclaude\cclaude.sh" deepseek
+  │   └─ bash --login "C:\Users\<用户名>\.cclaude\cclaude.sh" deepseek
   │
   ├─ cclaude.sh 执行
   │   ├─ 自动检测可用的 Python 命令（py / python / python3）
@@ -232,13 +286,15 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 ### cclaude 命令找不到
 
-确认 PowerShell profile 中已注册该函数：
+Windows PowerShell 5.1 和 PowerShell 7 使用不同的 profile。请在找不到命令的那个 PowerShell 窗口中检查：
 
 ```powershell
-cat $PROFILE
+Get-Command cclaude -ErrorAction SilentlyContinue
+$PROFILE
+Get-Content $PROFILE -ErrorAction SilentlyContinue
 ```
 
-应能看到 `function cclaude { ... }`。如果没有，重新运行 `.\install.ps1`。
+profile 中应能看到 `# >>> cclaude installer >>>` 标记块和 `function cclaude { ... }`。如果没有，请重新运行 `.\install.ps1`；从 5.1 或 7 运行均可，安装器会同时更新本机已安装版本的 profile。
 
 当前窗口需要先执行 `. $PROFILE` 或打开新的 PowerShell 窗口才会生效。
 
@@ -259,7 +315,7 @@ cat $PROFILE
 
 ## 卸载
 
-1. 从 PowerShell profile 中删除 `function cclaude { ... }` 所在行
+1. 从 PowerShell 5.1 和 7 的 profile 中删除 `# >>> cclaude installer >>>` 到 `# <<< cclaude installer <<<` 的标记块（安装时会打印具体路径）
 2. 删除脚本和配置目录：
 
 ```powershell
